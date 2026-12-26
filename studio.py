@@ -237,4 +237,39 @@ def launch(root):
         w=tk.Toplevel(root);w.app=PFRSizerApp(w)
     ttk.Button(bar,text='Solve reactor',command=run).pack(side='right')
     ttk.Button(bar,text='Classic gas calculator',command=classic).pack(side='left')
+    import json
+    from network import panel
+    network,restore=panel(page('Flowsheet'),read,show,snapshot,output)
+    def load(data):
+        for k,v in data['settings'].items():controls[k].set(v)
+        for w,key in [(feed,'feed'),(rx,'rx')]:
+            w.delete('1.0','end');w.insert('1.0',data[key])
+        restore(data)
+        tabs.select(form)
+    def project(save):
+        try:
+            if save:
+                path=filedialog.asksaveasfilename(defaultextension='.json')
+                if path:
+                    d,f,r=read()
+                    with open(path,'w',encoding='utf8') as stream:json.dump(dict(settings=d,feed=f,rx=r,**network()),stream,indent=2)
+            else:
+                path=filedialog.askopenfilename(filetypes=[('PFR projects','*.json')])
+                if path:
+                    with open(path,encoding='utf8') as stream:load(json.load(stream))
+        except Exception as exc:messagebox.showerror('Project',str(exc))
+    def fogler():
+        d={k:v[0] if isinstance(v,list) else v for k,v in fields.items()}
+        d.update({'Track':'Ethane','Feed (K)':1100,'Pressure (bar)':6.0795,'Diameter (m)':.3})
+        e=82000*4.184
+        load(dict(settings=d,feed='Ethane 193 100\nEthylene 0 70\nHydrogen 0 30',rx=f'Ethane -> Ethylene + Hydrogen | {.072*np.exp(e/R/1000)} | {e} | 0',banks=[[[1.,1.]]],recycle='0'))
+        messagebox.showinfo('Fogler 5–3','Expected 2.28 m³ (2.29047 with SI inputs). Volume benchmark only. Thermal data are placeholders, ignore duty.')
+    def butane_case():
+        from fixtures import butane
+        d,f,r=butane()
+        load(dict(settings=d,feed=f,rx=r,banks=[[[1.,1.]]],recycle="0"))
+        messagebox.showinfo("Fogler 11–3","A = n-butane, B = isobutane, I = isopentane. Expect 360.4 K and 2.493 m³ at 70%. See BENCHMARKS.md for comparison.")
+    ttk.Button(bar,text="Fogler 11–3",command=butane_case).pack(side="left")
+    for label,action in [('Open',lambda:project(False)),('Save',lambda:project(True)),('Fogler 5–3',fogler)]:
+        ttk.Button(bar,text=label,command=action).pack(side='left',padx=3)
     return run

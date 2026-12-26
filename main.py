@@ -9,6 +9,7 @@ run=launch(root)
 if '--smoke-test' in sys.argv:
     from studio import solve,fields,example,kinetics
     solve({k:v[0] if isinstance(v,list) else v for k,v in fields.items()},example,kinetics)
+    run()
     root.update()
     root.destroy()
 else:

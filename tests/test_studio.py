@@ -34,3 +34,25 @@ class Studio(unittest.TestCase):
         a=scan(self.d,example,kinetics,'Feed (K)',290,310,'B','C')
         self.assertEqual(len(a['Molar yield']),21)
         np.testing.assert_allclose(a['Molar yield'],a['Net mol/s']/.8)
+    def test_network(self):
+        from network import cascade
+        self.d.update(Fluid='Liquid')
+        b=cascade(self.d,example,kinetics,[[[.5,.1],[.5,.1]],[[1,.1]]],.2)
+        decay=np.exp(-.5*.3*np.pi*.1**2/4/.001*.8)
+        self.assertAlmostEqual(b['A'][-1],.8*decay/(1-.2*decay),6)
+        self.assertAlmostEqual(sum(b[k][-1] for k in 'ABC'),1,6)
+    def test_fogler113(self):
+        from fixtures import butane
+        from scipy.integrate import quad
+        d,f,r=butane()
+        def integrand(x):
+            t=330+6900*x/(141+161/9)
+            k=31.1*np.exp(65700/R*(1/360-1/t))
+            K=3.03*np.exp(6900/R*(1/t-1/333))
+            return 146.7/(9.3*k*(1-x-x/K))
+        s=solve(d,f,r)
+        self.assertAlmostEqual(s['T K'][-1],360,delta=.5)
+        self.assertAlmostEqual(s['Volume m3'][-1],quad(integrand,0,.7)[0],5)
+        d['Target fraction']=.4
+        v=solve(d,f,r)['Volume m3'][-1]
+        self.assertAlmostEqual(v,1.15,delta=.025)

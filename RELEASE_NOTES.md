@@ -1,1 +1,1 @@
-Plot axial results, export CSV reports and compare molar yield, selectivity and net production across a 21-point optimization grid.
+Build series banks, edit parallel splits and lengths, solve isothermal recycle and save projects. Includes a guided Fogler 5–3 volume check.
