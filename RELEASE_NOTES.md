@@ -1,1 +1,1 @@
-Size or rate liquid and gas reactors with multiple elementary reactions and axial flow profiles.
+Add linear heat capacities, adiabatic operation, fixed jackets and co- or countercurrent utility balances.

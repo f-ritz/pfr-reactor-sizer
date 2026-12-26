@@ -5,7 +5,8 @@ from scipy.integrate import solve_ivp
 from pfrsizer import __version__
 R=8.314
 fields={'Fluid':['Ideal gas','Liquid'],'Mode':['Size','Rate'],'Track':'A','Target fraction':.8,'Length / limit (m)':100,'Diameter (m)':.1,'Feed (K)':300,'Pressure (bar)':1,'Liquid (L/s)':1}
-species='Name   mol/s   Cp (J/mol/K)'
+fields.update({'Thermal':['Isothermal','Adiabatic','Fixed jacket','Cocurrent','Countercurrent'],'Utility inlet (K)':320,'U (W/m²/K)':100,'Utility capacity (W/K)':1000})
+species='Name   mol/s   Cp at 298.15 (J/mol/K)   optional Cp slope (J/mol/K²)'
 example='A 1 100\nB 0 100\nC 0 100'
 kinetics='A -> B | 0.5 | 0 | -10000\nB -> C | 0.1 | 0 | 5000'
 
@@ -18,6 +19,7 @@ def solve(d,feed,rx):
     check(len(names)==len(set(names)) and d['Track'] in names,'Check species names and tracked species')
     data=np.array([s[1:] for s in rows],float)
     f,cp=data[:,:2].T
+    slope=data[:,2] if data.shape[1]>2 else np.zeros(len(f))
     i=names.index(d['Track'])
     check(np.isfinite(data).all() and min(f)>=0 and f[i]>0 and min(cp)>0,'Check flows and heat capacities')
     reactions=[]
@@ -37,8 +39,17 @@ def solve(d,feed,rx):
     L,D,T,P,q,x=[float(d[k]) for k in ('Length / limit (m)','Diameter (m)','Feed (K)','Pressure (bar)','Liquid (L/s)','Target fraction')]
     check(min(L,D,T,P,q)>0 and 0<x<1,'Use positive conditions and a target between zero and one')
     area=np.pi*D**2/4
+    mode=d['Thermal']
+    ta,u,cap=map(float,[d['Utility inlet (K)'],d['U (W/m²/K)'],d['Utility capacity (W/K)']])
+    check(ta>0 and u>=0 and cap>0,'Check utility inputs')
+    sign={'Cocurrent':1,'Countercurrent':-1}.get(mode,0)
     def ode(z,y):
         F=np.maximum(y[:len(f)],0)
+        T,utility=y[-2:]
+        check(min(T,utility)>0,'Invalid temperature')
+        dt=T-298.15
+        capacity=cp+slope*dt
+        check(min(capacity)>0,'Cp outside range')
         flow=q/1000 if d['Fluid']=='Liquid' else F.sum()*R*T/(P*1e5)
         C=F/flow
         df=np.zeros_like(F)
@@ -46,18 +57,27 @@ def solve(d,feed,rx):
         for nu,a,e,h in reactions:
             rate=a*np.exp(-e/R/T)*np.prod(C**np.maximum(-nu,0))*area
             df+=nu*rate
-            heat+=rate*(h+nu@cp*(T-298.15))
-        return np.r_[df,heat]
+            heat+=rate*(h+nu@(cp*dt+slope*dt**2/2))
+        duty=heat if mode=='Isothermal' else 0 if mode=='Adiabatic' else u*np.pi*D*(utility-T)
+        return np.r_[df,duty,(duty-heat)/(F@capacity),-sign*duty/cap]
     def stop(z,y): return y[i]-f[i]*(1-x)
     stop.terminal=True
     sizing=d['Mode']=='Size'
-    s=solve_ivp(ode,(0,L),np.r_[f,0.],events=stop if sizing else None,method='BDF',rtol=1e-8,atol=1e-10,dense_output=True,max_step=L/60)
-    check(s.success,s.message)
-    check(not sizing or s.status==1,'Target missed within length limit')
+    def integrate(start):
+        s=solve_ivp(ode,(0,L),np.r_[f,0.,T,start],events=stop if sizing else None,method='BDF',rtol=1e-8,atol=1e-10,dense_output=True,max_step=L/60)
+        check(s.success,s.message)
+        check(not sizing or s.status==1,'Target missed within length limit')
+        return s
+    if sign<0:
+        from scipy.optimize import newton
+        start=newton(lambda t:integrate(t).y[-1,-1]-ta,ta,x1=ta+.1,tol=1e-7)
+        s=integrate(start)
+        check(abs(s.y[-1,-1]-ta)<1e-4,'Coolant boundary failed')
+    else: s=integrate(ta)
     z=np.linspace(0,s.t[-1],101)
     Y=s.sol(z)
     check(Y[:len(f)].min()>-1e-7,'Negative flow')
-    return dict(zip(['Length m','Volume m3','Conversion','Duty W']+names,[z,z*area,1-Y[i]/f[i],Y[len(f)],*Y[:len(f)]]))
+    return dict(zip(['Length m','Volume m3','Conversion','Duty W','T K','Utility K']+names,[z,z*area,1-Y[i]/f[i],Y[len(f)],Y[-2],Y[-1],*Y[:len(f)]]))
 
 def launch(root):
     root.title('PFR Designer '+__version__)
