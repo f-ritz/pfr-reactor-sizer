@@ -19,3 +19,8 @@ class Studio(unittest.TestCase):
         b=solve(self.d,example,kinetics)
         self.assertAlmostEqual(b['Utility K'][-1],320,5)
         self.assertAlmostEqual(b['Duty W'][-1],1000*(320-b['Utility K'][0]),4)
+    def test_tubes(self):
+        self.d.update(Fluid='Liquid',Mode='Rate',Friction='Darcy',Tubes=2,**{'Viscosity (Pa s)':.1,'Length / limit (m)':1})
+        b=solve(self.d,example,kinetics)
+        self.assertAlmostEqual(b['P bar'][-1],1-128*.1*.0005/np.pi/.1**4/1e5,8)
+        self.assertAlmostEqual(b['Volume m3'][-1],np.pi*.005)

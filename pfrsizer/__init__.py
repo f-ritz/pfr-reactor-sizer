@@ -6,7 +6,7 @@ Supports isothermal (with computed heat duty) and adiabatic operation.
 PubChem lookup for species properties + Tkinter GUI for Windows EXE distribution.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 from .models import Reaction, Feed, PFRConfig, PFRResult
 from .solvers import solve_pfr_isothermal, solve_pfr_adiabatic, solve_pfr, compute_equilibrium_conversion

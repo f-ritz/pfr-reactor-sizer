@@ -1,1 +1,1 @@
-Add linear heat capacities, adiabatic operation, fixed jackets and co- or countercurrent utility balances.
+Model parallel tubes and local Darcy–Weisbach friction losses with laminar and turbulent correlations.

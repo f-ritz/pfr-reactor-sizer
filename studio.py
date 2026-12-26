@@ -6,6 +6,7 @@ from pfrsizer import __version__
 R=8.314
 fields={'Fluid':['Ideal gas','Liquid'],'Mode':['Size','Rate'],'Track':'A','Target fraction':.8,'Length / limit (m)':100,'Diameter (m)':.1,'Feed (K)':300,'Pressure (bar)':1,'Liquid (L/s)':1}
 fields.update({'Thermal':['Isothermal','Adiabatic','Fixed jacket','Cocurrent','Countercurrent'],'Utility inlet (K)':320,'U (W/m²/K)':100,'Utility capacity (W/K)':1000})
+fields.update({'Tubes':1,'Friction':['Off','Darcy'],'Viscosity (Pa s)':.001,'Roughness (mm)':.01,'Density liquid (kg/m³)':1000,'Gas MW inlet (g/mol)':28})
 species='Name   mol/s   Cp at 298.15 (J/mol/K)   optional Cp slope (J/mol/K²)'
 example='A 1 100\nB 0 100\nC 0 100'
 kinetics='A -> B | 0.5 | 0 | -10000\nB -> C | 0.1 | 0 | 5000'
@@ -38,14 +39,18 @@ def solve(d,feed,rx):
     check(reactions,'Enter a reaction')
     L,D,T,P,q,x=[float(d[k]) for k in ('Length / limit (m)','Diameter (m)','Feed (K)','Pressure (bar)','Liquid (L/s)','Target fraction')]
     check(min(L,D,T,P,q)>0 and 0<x<1,'Use positive conditions and a target between zero and one')
-    area=np.pi*D**2/4
+    tubes=int(d["Tubes"])
+    mu,eps,rho,mw=[float(d[k]) for k in ("Viscosity (Pa s)","Roughness (mm)","Density liquid (kg/m³)","Gas MW inlet (g/mol)")]
+    check(min(tubes,mu,rho,mw)>0 and 0<=eps<1000*D,"Check tube and transport data")
+    area=tubes*np.pi*D**2/4
     mode=d['Thermal']
     ta,u,cap=map(float,[d['Utility inlet (K)'],d['U (W/m²/K)'],d['Utility capacity (W/K)']])
     check(ta>0 and u>=0 and cap>0,'Check utility inputs')
     sign={'Cocurrent':1,'Countercurrent':-1}.get(mode,0)
     def ode(z,y):
         F=np.maximum(y[:len(f)],0)
-        T,utility=y[-2:]
+        P,T,utility=y[-3:]
+        check(P>0,"Pressure exhausted")
         check(min(T,utility)>0,'Invalid temperature')
         dt=T-298.15
         capacity=cp+slope*dt
@@ -58,13 +63,21 @@ def solve(d,feed,rx):
             rate=a*np.exp(-e/R/T)*np.prod(C**np.maximum(-nu,0))*area
             df+=nu*rate
             heat+=rate*(h+nu@(cp*dt+slope*dt**2/2))
-        duty=heat if mode=='Isothermal' else 0 if mode=='Adiabatic' else u*np.pi*D*(utility-T)
-        return np.r_[df,duty,(duty-heat)/(F@capacity),-sign*duty/cap]
+        duty=heat if mode=='Isothermal' else 0 if mode=='Adiabatic' else u*tubes*np.pi*D*(utility-T)
+        dp=0
+        if d["Friction"]=="Darcy":
+            density=rho if d["Fluid"]=="Liquid" else f.sum()*mw/1000/flow
+            velocity=flow/area
+            re=density*velocity*D/mu
+            blend=np.clip((re-2300)/1700,0,1)
+            factor=64/re if re<=2300 else (1-blend)*64/re+blend*.25/np.log10(eps/1000/D/3.7+5.74/re**.9)**2
+            dp=-factor*density*velocity**2/(2*D*1e5)
+        return np.r_[df,duty,dp,(duty-heat)/(F@capacity),-sign*duty/cap]
     def stop(z,y): return y[i]-f[i]*(1-x)
     stop.terminal=True
     sizing=d['Mode']=='Size'
     def integrate(start):
-        s=solve_ivp(ode,(0,L),np.r_[f,0.,T,start],events=stop if sizing else None,method='BDF',rtol=1e-8,atol=1e-10,dense_output=True,max_step=L/60)
+        s=solve_ivp(ode,(0,L),np.r_[f,0.,P,T,start],events=stop if sizing else None,method='BDF',rtol=1e-8,atol=1e-10,dense_output=True,max_step=L/60)
         check(s.success,s.message)
         check(not sizing or s.status==1,'Target missed within length limit')
         return s
@@ -77,7 +90,7 @@ def solve(d,feed,rx):
     z=np.linspace(0,s.t[-1],101)
     Y=s.sol(z)
     check(Y[:len(f)].min()>-1e-7,'Negative flow')
-    return dict(zip(['Length m','Volume m3','Conversion','Duty W','T K','Utility K']+names,[z,z*area,1-Y[i]/f[i],Y[len(f)],Y[-2],Y[-1],*Y[:len(f)]]))
+    return dict(zip(['Length m','Volume m3','Conversion','Duty W','P bar','T K','Utility K']+names,[z,z*area,1-Y[i]/f[i],Y[len(f)],Y[-3],Y[-2],Y[-1],*Y[:len(f)]]))
 
 def launch(root):
     root.title('PFR Designer '+__version__)
