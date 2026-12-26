@@ -123,6 +123,18 @@ def solve(d,feed,rx):
     check(Y[:len(f)].min()>-1e-7,'Negative flow')
     return dict(zip(['Length m','Volume m3','Conversion','Duty W','P bar','T K','Utility K']+names,[z,z*area,1-Y[i]/f[i],Y[len(f)],Y[-3],Y[-2],Y[-1],*Y[:len(f)]]))
 
+def scan(d,feed,rx,key,lo,hi,product,other):
+    check(0<lo<hi,'Set increasing positive bounds')
+    rows=[]
+    for value in np.linspace(lo,hi,21):
+        s=solve({**d,key:value},feed,rx)
+        delta=lambda k:s[k][-1]-s[k][0]
+        consumed=-delta(d['Track'])
+        check(consumed>0,'Tracked species must be consumed')
+        rows.append([value,s['Conversion'][-1],delta(product),delta(product)/consumed,delta(product)/delta(other) if abs(delta(other))>1e-12 else np.nan])
+    arr=np.array(rows)
+    return dict(zip([key,'Conversion','Net mol/s','Molar yield','Selectivity'],arr.T))
+
 def launch(root):
     root.title('PFR Designer '+__version__)
     root.geometry('1040x740')
@@ -159,7 +171,64 @@ def launch(root):
         output.insert('end','Outlet\n'+'   '.join(f'{k} = {v[-1]:.6g}' for k,v in res.items())+'\n\n')
         output.insert('end',''.join(f'{k:>16}' for k in res)+'\n')
         for row in zip(*res.values()):output.insert('end',''.join(f'{a:16.7g}' for a in row)+'\n')
+        current.clear()
+        current.update(res)
+        d,f,r=read()
+        snapshot.clear()
+        snapshot.update(d,Feed=f,Reactions=r)
+        choice.configure(values=list(res)[1:])
+        choice.set('Conversion')
+        plot()
         tabs.select(results)
+    import csv
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+    graph=page('Plot')
+    fig=Figure(figsize=(7,4),tight_layout=True)
+    canvas=FigureCanvasTkAgg(fig,master=graph)
+    choice=ttk.Combobox(graph,state='readonly')
+    choice.pack()
+    canvas.get_tk_widget().pack(fill='both',expand=True)
+    current={}
+    def plot(*_):
+        fig.clear()
+        ax=fig.add_subplot()
+        x=next(iter(current))
+        ax.plot(current[x],current[choice.get()],color='#137782')
+        ax.set(xlabel=x,ylabel=choice.get())
+        ax.grid(alpha=.2)
+        canvas.draw()
+    choice.bind('<<ComboboxSelected>>',plot)
+    def export():
+        if not current:return messagebox.showinfo('Report','Solve a case first')
+        path=filedialog.asksaveasfilename(defaultextension='.csv')
+        if path:
+            with open(path,'w',newline='',encoding='utf-8-sig') as stream:
+                w=csv.writer(stream)
+                w.writerow(current)
+                w.writerows(zip(*current.values()))
+                w.writerow([])
+                w.writerows(snapshot.items())
+    snapshot={}
+    ttk.Button(bar,text='Export CSV',command=export).pack(side='right',padx=8)
+    analysis=page('Analysis')
+    params=[]
+    for label,default in [('Variable',[k for k,v in fields.items() if isinstance(v,(float,int)) and k!='Tubes']),('Minimum',280),('Maximum',400),('Product','B'),('Byproduct','C')]:
+        ttk.Label(analysis,text=label).pack(anchor='w')
+        v=tk.StringVar(value='Feed (K)' if isinstance(default,list) else default)
+        params.append(v)
+        w=ttk.Combobox(analysis,textvariable=v,values=default,state='readonly') if isinstance(default,list) else ttk.Entry(analysis,textvariable=v)
+        w.pack(anchor='w',pady=4)
+    def optimize():
+        try:
+            k,l,h,p,b=[v.get() for v in params]
+            res=scan(*read(),k,float(l),float(h),p,b)
+            show(res)
+            snapshot.update(Product=p,Byproduct=b)
+            best=np.argmax(res['Net mol/s'])
+            output.insert('1.0',f'Highest net {p} production on grid at {k} = {res[k][best]:.6g}\nMolar yield per mole consumed. Selectivity = net {p} / net {b}. NaN means undefined.\n')
+        except Exception as exc:messagebox.showerror('Analysis',str(exc))
+    ttk.Button(analysis,text='Sweep 21 points and maximize net product flow',command=optimize).pack(anchor='w')
     def run():
         try: show(solve(*read()))
         except Exception as exc:messagebox.showerror('Check case',str(exc))

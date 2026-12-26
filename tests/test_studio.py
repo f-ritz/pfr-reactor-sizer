@@ -30,3 +30,7 @@ class Studio(unittest.TestCase):
             s=solve(self.d,'A 1 100 0 190.56 45.99 .011\nB 0 100 0 190.56 45.99 .011','A -> B | 10 | 0 | 0 | 3')
             self.assertAlmostEqual(s['Conversion'][-1],.75,5)
             self.assertAlmostEqual(s['Duty W'][-1],0,3)
+    def test_scan(self):
+        a=scan(self.d,example,kinetics,'Feed (K)',290,310,'B','C')
+        self.assertEqual(len(a['Molar yield']),21)
+        np.testing.assert_allclose(a['Molar yield'],a['Net mol/s']/.8)
