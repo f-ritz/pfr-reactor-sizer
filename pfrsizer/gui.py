@@ -350,7 +350,7 @@ class PFRSizerApp:
         ttk.Radiobutton(op_frame, text="Calculate detailed pressure drop", variable=self.pressure_model_var,
                         value="detailed", command=self._on_pressure_model_change).grid(row=4, column=1, columnspan=2, sticky="w")
 
-        self.alpha_label = ttk.Label(op_frame, text="alpha (1/m) [Fogler]")
+        self.alpha_label = ttk.Label(op_frame, text="Gradient (Pa/m)")
         self.alpha_label.grid(row=5, column=0, sticky="w")
         self.alpha_entry = ttk.Entry(op_frame, textvariable=self.alpha_var, width=8)
         self.alpha_entry.grid(row=5, column=1, sticky="w")
@@ -578,7 +578,7 @@ class PFRSizerApp:
                     return default
 
             mw = _f("mw")
-            cp = _f("cp", 80.0)
+            cp = _f("cp", None)
             hf = _f("hf")
 
             comps[sp] = Component(name=sp, mw=mw, Cp=cp, Hf=hf)
@@ -912,6 +912,7 @@ class PFRSizerApp:
         rxn_name = pretty_stoich(result.reaction.stoichiometry) if result.reaction else ""
         lines.append(f"Reaction: {rxn_name}")
         lines.append(f"Mode: {result.config.mode if result.config else 'unknown'}")
+        if not result.success: return messagebox.showerror("Sizing incomplete", f"Reached {result.final_X:.3%}. No design found. {result.message}")
         lines.append(f"Required Length: {result.final_z:.6g} m")
         lines.append(f"Required Volume: {result.final_V:.6g} m³   (D={result.config.diameter if result.config else '?'} m)")
         lines.append(f"Final Conversion X: {result.final_X:.5f}")
@@ -1271,3 +1272,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

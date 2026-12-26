@@ -53,6 +53,7 @@ class Reaction:
     Tr: float = 298.15                  # reference temperature (K) for Kc0
 
     def __post_init__(self):
+        if self.reversible and (self.Kc0 if self.Kc0 is not None else self.Kc or 0)<=0: raise ValueError("Positive equilibrium constant required")
         if not self.stoichiometry:
             raise ValueError("Stoichiometry cannot be empty")
         reactants = [s for s, nu in self.stoichiometry.items() if nu < 0]
@@ -114,17 +115,17 @@ class Reaction:
 
         If Kc0 and Tr are set (Kc(T) mode for Fogler-style reversible adiabatic),
         use van't Hoff:
-            Kc(T) = Kc0 * exp[ (ΔH_rx / R) * (1/T - 1/Tr) ]
+            Kc(T) = Kc0 * exp[ -(ΔH_rx / R) * (1/T - 1/Tr) ]
         Otherwise fall back to fixed self.Kc.
         """
         if self.Kc0 is not None:
             Tr = self.Tr if self.Tr is not None else 298.15
             if abs(self.delta_H) < 1e-12:
-                return self.Kc0
-            arg = (self.delta_H / R) * (1.0 / T - 1.0 / Tr)
+                return self.Kc0*(Tr/T)**self.delta_nu
+            arg = -(self.delta_H / R) * (1.0 / T - 1.0 / Tr)
             # Prevent overflow/underflow in exp
             arg = max(min(arg, 700.0), -700.0)
-            return self.Kc0 * math.exp(arg)
+            return self.Kc0 * math.exp(arg)*(Tr/T)**self.delta_nu
         return self.Kc
 
     def extent_rates(self, r: float) -> Dict[str, float]:
@@ -189,7 +190,7 @@ class PFRConfig:
         - 'simple_drop': Detailed pressure drop integrated along z ("Calculate detailed pressure drop").
                          Uses dP/dz = -alpha * (Ft/Ft0)*(T/T0)*(P0/P)
 
-    alpha: Pressure drop parameter (units 1/m). See solvers for formulation. 0 = no drop.
+    alpha: Pressure drop parameter (units Pa/m). See solvers for formulation. 0 = no drop.
            The "detailed" option uses this model.
 
     target_X: If provided and >0, integrate until limiting reactant reaches this conversion.
@@ -286,3 +287,4 @@ class PFRResult:
             return "No heat duty data (adiabatic or not computed)"
         sign = "removed" if self.total_Q < 0 else "added"
         return f"Total heat duty: {abs(self.total_Q):.2f} W ({sign}) to maintain conditions"
+

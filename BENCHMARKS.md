@@ -1,0 +1,1 @@
+Fogler, Essentials of Chemical Reaction Engineering, 2nd ed., Example 5–3, pp. 173–176. Ethane at 193 mol/s, 1100 K, 6 atm and 80% conversion. Printed 2.28 m³, SI analytical 2.29047451 m³. Tolerances 0.012 and 0.0000005 m³ respectively. Other audit fixtures are analytical checks.

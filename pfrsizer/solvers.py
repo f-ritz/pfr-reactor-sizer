@@ -152,7 +152,7 @@ def _make_ode(
                     # This follows directly from adiabatic energy balance (Fogler):
                     # sum(Fj Cpj) dT/dV = -r * delta_H_rx
                     # dT/dz = Ac * dT/dV
-                    dT = (-r * reaction.delta_H * A_c) / sum_FCp
+                    dT = (-r * (reaction.delta_H + (T-298.15)*sum(n*Cp[s] for s,n in reaction.stoichiometry.items())) * A_c) / sum_FCp
 
         # --- Pressure drop ---
         dP = 0.0
@@ -265,7 +265,7 @@ def compute_equilibrium_conversion(
         return 0.0
 
     def residual(xi: float) -> float:
-        F = {sp: feed.F0.get(sp, 0.0) + nu * xi for sp, nu in stoich.items()}
+        F = {**feed.F0, **{sp: feed.F0.get(sp, 0.0) + nu * xi for sp, nu in stoich.items()}}
         Ft = sum(max(f, 0.0) for f in F.values())
         if Ft < 1e-12 or T <= 0 or P <= 0:
             return 0.0
@@ -355,7 +355,7 @@ def _reconstruct_profiles(
         # Volume
         V_profiles.append(A_c * z[i])
 
-    success = sol.success
+    success = sol.success and (config.target_X is None or X_profiles[-1]>=config.target_X-1e-7)
     final_z = z[-1] if z else 0.0
     final_V = V_profiles[-1] if V_profiles else 0.0
     final_X = X_profiles[-1] if X_profiles else 0.0
@@ -403,6 +403,7 @@ def solve_pfr_isothermal(
         config = PFRConfig(mode="isothermal")
     else:
         config = replace(config, mode="isothermal")
+    if config.isothermal_T is not None: feed=replace(feed,T0=config.isothermal_T)
 
     species_order = sorted(set(feed.species) | set(reaction.species))
     limiting = _get_limiting_species(reaction, feed.F0)
@@ -548,6 +549,8 @@ def solve_pfr(
         config = PFRConfig()
 
     delta_H = getattr(reaction, "delta_H", 0.0) or 0.0
+    if min(feed.T0,feed.P0,config.max_L,config.isothermal_T or feed.T0)<=0 or min(feed.F0.values())<0 or config.alpha<0 or (config.target_X is not None and not 0<config.target_X<1): raise ValueError("Check feed, target, pressure drop and length")
+    if config.mode=="adiabatic" and any((Cp or {}).get(s,0)<=0 for s in set(feed.species+reaction.species)): raise ValueError("Positive heat capacities required")
 
     if config.mode == "adiabatic":
         if not Cp:
@@ -576,3 +579,4 @@ def solve_pfr(
         result.message = (result.message or "") + " | Isothermal (negligible heat effect)"
 
     return result
+
