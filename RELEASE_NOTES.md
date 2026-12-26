@@ -1,1 +1,1 @@
-Model parallel tubes and local Darcy–Weisbach friction losses with laminar and turbulent correlations.
+Add Peng–Robinson and SRK vapor models, fugacity corrections, residual enthalpy and reversible elementary kinetics.

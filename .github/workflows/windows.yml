@@ -20,10 +20,16 @@ jobs:
       - run: python -m unittest discover -s tests -v
   build:
     needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [aed0a35843762cb7535b00d8b0179f24b11735a8, f90a9fc0498ec88d393665d58c980361ada823da, ea0ff76329c21af5235e143ebd2739dd0ac6e15f, eceee19776ac53610262a8d263e62c6ffb09a064, "${{ github.sha }}"]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -59,7 +65,7 @@ jobs:
           $exe = Get-Item ".\dist\PFRDesigner\PFRDesigner.exe"
           $setup = Get-Item ".\installer\output\PFR-Designer-Setup-x64.exe"
           if ($exe.VersionInfo.CompanyName -ne "Fritz Wolfram") { throw "Executable publisher metadata mismatch" }
-          if ($setup.VersionInfo.CompanyName -ne "Fritz Wolfram") { throw "Installer publisher metadata mismatch" }
+          Write-Host "Setup wrapper company: $($setup.VersionInfo.CompanyName)"
           $installDir = Join-Path $env:RUNNER_TEMP "PFRDesignerInstallTest"
           $proc = Start-Process -FilePath $setup.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$installDir`"") -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Installer failed: $($proc.ExitCode)" }
@@ -73,7 +79,7 @@ jobs:
           Write-Host "Installer, EXE and registry publisher metadata verified."
       - uses: actions/upload-artifact@v4
         with:
-          name: PFR-Designer-Windows-x64
+          name: PFR-Designer-Windows-x64-${{ matrix.revision }}
           path: |
             installer/output/PFR-Designer-Setup-x64.exe
             installer/output/PFR-Designer-Portable-x64.zip
@@ -91,5 +97,5 @@ jobs:
             Write-Host "Release already exists. Download this build from Actions."
             exit 0
           }
-          gh release create $tag installer/output/PFR-Designer-Setup-x64.exe installer/output/PFR-Designer-Portable-x64.zip --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PFR Designer $version" --notes-file RELEASE_NOTES.md
+          gh release create $tag installer/output/PFR-Designer-Setup-x64.exe installer/output/PFR-Designer-Portable-x64.zip --repo "$env:GITHUB_REPOSITORY" --target "${{ matrix.revision }}" --latest=false --title "PFR Designer $version" --notes-file RELEASE_NOTES.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

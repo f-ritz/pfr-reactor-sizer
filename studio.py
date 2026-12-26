@@ -3,11 +3,13 @@ from tkinter import ttk, messagebox, filedialog
 import numpy as np
 from scipy.integrate import solve_ivp
 from pfrsizer import __version__
-R=8.314
+from gas import gas_state, EOS_NAMES,R
+from types import SimpleNamespace
 fields={'Fluid':['Ideal gas','Liquid'],'Mode':['Size','Rate'],'Track':'A','Target fraction':.8,'Length / limit (m)':100,'Diameter (m)':.1,'Feed (K)':300,'Pressure (bar)':1,'Liquid (L/s)':1}
 fields.update({'Thermal':['Isothermal','Adiabatic','Fixed jacket','Cocurrent','Countercurrent'],'Utility inlet (K)':320,'U (W/m²/K)':100,'Utility capacity (W/K)':1000})
 fields.update({'Tubes':1,'Friction':['Off','Darcy'],'Viscosity (Pa s)':.001,'Roughness (mm)':.01,'Density liquid (kg/m³)':1000,'Gas MW inlet (g/mol)':28})
-species='Name   mol/s   Cp at 298.15 (J/mol/K)   optional Cp slope (J/mol/K²)'
+fields["Fluid"]+=list(EOS_NAMES)
+species='Name   mol/s   Cp at 298.15 (J/mol/K)   optional slope (J/mol/K²)   •   cubic gases require slope, Tc (K), Pc (bar), ω'
 example='A 1 100\nB 0 100\nC 0 100'
 kinetics='A -> B | 0.5 | 0 | -10000\nB -> C | 0.1 | 0 | 5000'
 
@@ -23,11 +25,20 @@ def solve(d,feed,rx):
     slope=data[:,2] if data.shape[1]>2 else np.zeros(len(f))
     i=names.index(d['Track'])
     check(np.isfinite(data).all() and min(f)>=0 and f[i]>0 and min(cp)>0,'Check flows and heat capacities')
+    cubic=d['Fluid'] in EOS_NAMES
+    if cubic:
+        check(data.shape[1]==6,'Supply flow, Cp, slope, Tc, Pc and acentric factor')
+        props=[SimpleNamespace(tc=t,pc=p,omega=w) for t,p,w in data[:,3:]]
+        def state(f,t,p): return gas_state(d['Fluid'],t,p,f,props)
+        def residual(f,t,p):return state(f,t,p).h_departure*f.sum()
     reactions=[]
     for line in rx.splitlines():
         if not line.strip(): continue
         eq,*args=line.split('|')
-        a,e,h=map(float,args)
+        a,e,h=map(float,args[:3])
+        check(len(args) in (3,4),'Optional final field is equilibrium K at 298.15 K')
+        K=float(args[3]) if len(args)==4 else None
+        if K is not None:check(K>0,'Use positive equilibrium K')
         nu=np.zeros(len(f))
         left,right=eq.split('->')
         for side,sign in [(left,-1),(right,1)]:
@@ -35,7 +46,7 @@ def solve(d,feed,rx):
                 *coef,name=term.split()
                 nu[names.index(name)]+=sign*(float(coef[0]) if coef else 1)
         check(min(nu)<0<max(nu) and a>0,'Check reaction and rate constant')
-        reactions.append((nu,a,e,h))
+        reactions.append((nu,a,e,h,K))
     check(reactions,'Enter a reaction')
     L,D,T,P,q,x=[float(d[k]) for k in ('Length / limit (m)','Diameter (m)','Feed (K)','Pressure (bar)','Liquid (L/s)','Target fraction')]
     check(min(L,D,T,P,q)>0 and 0<x<1,'Use positive conditions and a target between zero and one')
@@ -56,11 +67,24 @@ def solve(d,feed,rx):
         capacity=cp+slope*dt
         check(min(capacity)>0,'Cp outside range')
         flow=q/1000 if d['Fluid']=='Liquid' else F.sum()*R*T/(P*1e5)
+        phi=np.ones_like(F)
+        if cubic:
+            gas=state(F,T,P)
+            flow*=gas.z
+            phi=gas.phi
         C=F/flow
         df=np.zeros_like(F)
         heat=0
-        for nu,a,e,h in reactions:
+        for nu,a,e,h,K in reactions:
             rate=a*np.exp(-e/R/T)*np.prod(C**np.maximum(-nu,0))*area
+            if K is not None:
+                # Standard-state K from integrated Gibbs-Helmholtz with linear Cp
+                b=nu@slope
+                c=nu@cp-298.15*b
+                lnK=np.log(K)+((h-c*298.15-b*298.15**2/2)*(1/298.15-1/T)+c*np.log(T/298.15)+b*dt/2)/R
+                standard=1000 if d['Fluid']=='Liquid' else 1e5/(R*T*(gas.z if cubic else 1))
+                lnKc=lnK+nu.sum()*np.log(standard)-nu@np.log(phi)
+                rate-=a*np.exp(-e/R/T-lnKc)*np.prod(C**np.maximum(nu,0))*area
             df+=nu*rate
             heat+=rate*(h+nu@(cp*dt+slope*dt**2/2))
         duty=heat if mode=='Isothermal' else 0 if mode=='Adiabatic' else u*tubes*np.pi*D*(utility-T)
@@ -72,7 +96,14 @@ def solve(d,feed,rx):
             blend=np.clip((re-2300)/1700,0,1)
             factor=64/re if re<=2300 else (1-blend)*64/re+blend*.25/np.log10(eps/1000/D/3.7+5.74/re**.9)**2
             dp=-factor*density*velocity**2/(2*D*1e5)
-        return np.r_[df,duty,dp,(duty-heat)/(F@capacity),-sign*duty/cap]
+        flux=F@capacity
+        if cubic:
+            step=1e-5/max(1,np.max(abs(df))/F.sum(),abs(dp)/P)
+            heat+=(residual(F+df*step,T,P+step*dp)-gas.h_departure*F.sum())/step
+            flux+=(residual(F,T+.001,P)-residual(F,T-.001,P))/.002
+            check(flux>0,'Invalid heat capacity flux')
+            if mode=='Isothermal': duty=heat
+        return np.r_[df,duty,dp,(duty-heat)/flux,-sign*duty/cap]
     def stop(z,y): return y[i]-f[i]*(1-x)
     stop.terminal=True
     sizing=d['Mode']=='Size'
@@ -114,7 +145,7 @@ def launch(root):
         w.pack(fill='x');w.insert('1.0',value);return w
     inputs=page('Feed & reactions')
     feed=editor(inputs,species,example,7)
-    rx=editor(inputs,'Reaction | Arrhenius A (SI) | E (J/mol) | ΔH at 298.15 K (J/mol)    •    Elementary orders, concentrations in mol/m³',kinetics,6)
+    rx=editor(inputs,'Reaction | Arrhenius A (SI) | E (J/mol) | ΔH at 298.15 K (J/mol) | optional K° at 298.15 K    •    Elementary orders, concentrations in mol/m³',kinetics,6)
     results=page('Results')
     output=tk.Text(results,wrap='none',font=('Consolas',10))
     for axis in ['horizontal','vertical']:

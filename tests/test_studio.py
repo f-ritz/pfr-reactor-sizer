@@ -24,3 +24,9 @@ class Studio(unittest.TestCase):
         b=solve(self.d,example,kinetics)
         self.assertAlmostEqual(b['P bar'][-1],1-128*.1*.0005/np.pi/.1**4/1e5,8)
         self.assertAlmostEqual(b['Volume m3'][-1],np.pi*.005)
+    def test_real(self):
+        for model in EOS_NAMES:
+            self.d.update(Fluid=model,Mode='Rate',**{'Length / limit (m)':5})
+            s=solve(self.d,'A 1 100 0 190.56 45.99 .011\nB 0 100 0 190.56 45.99 .011','A -> B | 10 | 0 | 0 | 3')
+            self.assertAlmostEqual(s['Conversion'][-1],.75,5)
+            self.assertAlmostEqual(s['Duty W'][-1],0,3)
