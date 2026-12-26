@@ -4,11 +4,11 @@ Windows x64 desktop software for sizing and rating tubular reactors.
 [Download the installer or portable ZIP](https://github.com/f-ritz/pfr-reactor-sizer/releases/latest). Run PFR-Designer-Setup-x64.exe or extract the full portable archive and open PFRDesigner.exe.
 
 ## First run
-Select Fogler 5–3, then Solve reactor. Compare Volume with 2.28 m³ in the textbook. The heat data for that exercise are placeholders. For a thermal case select Fogler 11–3. See [benchmark notes](BENCHMARKS.md).
+Select Fogler examples → 5–3, then Solve reactor. Compare Volume with 2.28 m³ in the textbook. The heat data for that exercise are placeholders. For a thermal case select Fogler 11–3. See [benchmark notes](BENCHMARKS.md).
 
 Setup uses SI except for bar absolute, L/s, mm roughness and g/mol gas molecular weight. Size stops at the first target crossing within the length limit. Rate integrates a specified length. Tube diameter is internal. Flows refer to the whole bank.
 
-Use one whitespace-separated row per species. Include zero-flow products. Use the same columns throughout. For example, enter A 1 100 and B 0 100 for a simple isomerization. Heat capacities are linear in temperature relative to 298.15 K. Cubic models need all six numeric columns. Use validated single-phase data.
+Use one whitespace-separated row per species. Include zero-flow products. Use the same columns throughout. For example, enter A 1 100 and B 0 100 for a simple isomerization. Reaction heat defaults to Cp correction. Constant ΔH freezes only the heat term in the energy balance. Heat capacities are linear in temperature relative to 298.15 K. Cubic models need all six numeric columns. Use validated single-phase data.
 
 Each reaction uses elementary mass action, with a space between coefficient and species (2 A -> B). Separate equation, Arrhenius prefactor, activation energy and reaction enthalpy by vertical bars. Rate basis is mol reaction per m³ per second. Enter zero activation energy for constant k. Append a positive dimensionless equilibrium constant at 298.15 K for reversible kinetics. Standard states are 1 bar and 1 mol/L. Supply thermodynamically consistent inputs. Check elemental balance independently.
 

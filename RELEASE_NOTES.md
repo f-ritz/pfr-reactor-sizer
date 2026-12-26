@@ -1,1 +1,1 @@
-Build series banks, edit parallel splits and lengths, solve isothermal recycle and save projects. Includes a guided Fogler 5–3 volume check.
+Add five more selectable Fogler cases and a constant reaction enthalpy option for reproducing simplified textbook balances.

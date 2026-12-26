@@ -9,6 +9,7 @@ fields={'Fluid':['Ideal gas','Liquid'],'Mode':['Size','Rate'],'Track':'A','Targe
 fields.update({'Thermal':['Isothermal','Adiabatic','Fixed jacket','Cocurrent','Countercurrent'],'Utility inlet (K)':320,'U (W/m²/K)':100,'Utility capacity (W/K)':1000})
 fields.update({'Tubes':1,'Friction':['Off','Darcy'],'Viscosity (Pa s)':.001,'Roughness (mm)':.01,'Density liquid (kg/m³)':1000,'Gas MW inlet (g/mol)':28})
 fields["Fluid"]+=list(EOS_NAMES)
+fields["Reaction heat"]=["Cp corrected","Constant ΔH"]
 species='Name   mol/s   Cp at 298.15 (J/mol/K)   optional slope (J/mol/K²)   •   cubic gases require slope, Tc (K), Pc (bar), ω'
 example='A 1 100\nB 0 100\nC 0 100'
 kinetics='A -> B | 0.5 | 0 | -10000\nB -> C | 0.1 | 0 | 5000'
@@ -19,8 +20,10 @@ def check(ok,msg):
 def solve(d,feed,rx):
     rows=[s.split() for s in feed.splitlines() if s.strip()]
     names=[s[0] for s in rows]
+    check(not set(names).intersection({"Step","Length m","Volume m3","Conversion","Duty W","T K","Utility K","P bar"}),"Choose species names distinct from results")
     check(len(names)==len(set(names)) and d['Track'] in names,'Check species names and tracked species')
     data=np.array([s[1:] for s in rows],float)
+    check(data.shape[1] in (2,3,6),"Enter flow and Cp for every component. Use equal column counts.")
     f,cp=data[:,:2].T
     slope=data[:,2] if data.shape[1]>2 else np.zeros(len(f))
     i=names.index(d['Track'])
@@ -86,7 +89,7 @@ def solve(d,feed,rx):
                 lnKc=lnK+nu.sum()*np.log(standard)-nu@np.log(phi)
                 rate-=a*np.exp(-e/R/T-lnKc)*np.prod(C**np.maximum(nu,0))*area
             df+=nu*rate
-            heat+=rate*(h+nu@(cp*dt+slope*dt**2/2))
+            heat+=rate*(h if d.get('Reaction heat')=='Constant ΔH' else h+nu@(cp*dt+slope*dt**2/2))
         duty=heat if mode=='Isothermal' else 0 if mode=='Adiabatic' else u*tubes*np.pi*D*(utility-T)
         dp=0
         if d["Friction"]=="Darcy":
@@ -146,7 +149,7 @@ def launch(root):
     form=page('Setup')
     controls={}
     for j,(k,v) in enumerate(fields.items()):
-        r,c=j%10,j//10*2
+        r,c=j%11,j//11*2
         ttk.Label(form,text=k).grid(row=r,column=c,padx=10,pady=7,sticky='w')
         var=controls[k]=tk.StringVar(value=v[0] if isinstance(v,list) else v)
         widget=ttk.Combobox(form,textvariable=var,values=v,state='readonly') if isinstance(v,list) else ttk.Entry(form,textvariable=var)
@@ -241,6 +244,7 @@ def launch(root):
     from network import panel
     network,restore=panel(page('Flowsheet'),read,show,snapshot,output)
     def load(data):
+        controls["Reaction heat"].set("Cp corrected")
         for k,v in data['settings'].items():controls[k].set(v)
         for w,key in [(feed,'feed'),(rx,'rx')]:
             w.delete('1.0','end');w.insert('1.0',data[key])
@@ -269,7 +273,19 @@ def launch(root):
         d,f,r=butane()
         load(dict(settings=d,feed=f,rx=r,banks=[[[1.,1.]]],recycle="0"))
         messagebox.showinfo("Fogler 11–3","A = n-butane, B = isobutane, I = isopentane. Expect 360.4 K and 2.493 m³ at 70%. See BENCHMARKS.md for comparison.")
-    ttk.Button(bar,text="Fogler 11–3",command=butane_case).pack(side="left")
-    for label,action in [('Open',lambda:project(False)),('Save',lambda:project(True)),('Fogler 5–3',fogler)]:
+    for label,action in [('Open',lambda:project(False)),('Save',lambda:project(True))]:
         ttk.Button(bar,text=label,command=action).pack(side='left',padx=3)
+    from fixtures import case114,case121,case122,case125,case127
+    examples=ttk.Menubutton(bar,text='Fogler examples')
+    menu=tk.Menu(examples,tearoff=False)
+    examples.configure(menu=menu)
+    examples.pack(side='left',padx=5)
+    def textbook(fn):
+        d,f,r=fn()
+        load(dict(settings=d,feed=f,rx=r,banks=[[[1.,1.]]],recycle='0'))
+        messagebox.showinfo('Textbook inputs','See BENCHMARKS.md for assumptions. These cases use equivalent SI parameters to reproduce the worked equations.')
+    menu.add_command(label='5–3   Ethane sizing',command=fogler)
+    menu.add_command(label='11–3   Butane sizing',command=butane_case)
+    for title,fn in [('11–4   Adiabatic equilibrium',case114),('12–1   Liquid cooling',case121),('12–2   Gas heat exchange',case122),('12–5   Parallel reactions',case125),('12–7   Complex reactions',case127)]:
+        menu.add_command(label=title,command=lambda fn=fn:textbook(fn))
     return run
