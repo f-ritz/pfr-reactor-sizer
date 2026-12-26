@@ -1,5 +1,5 @@
 #define MyAppName "PFR Designer"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.1.0"
 #define MyAppExeName "PFRDesigner.exe"
 
 [Setup]
@@ -8,9 +8,9 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher=Fritz Wolfram
 VersionInfoCompany=Fritz Wolfram
-VersionInfoVersion=1.0.1.0
+VersionInfoVersion=1.1.0.0
 VersionInfoProductName=PFR Designer
-VersionInfoProductVersion=1.0.1
+VersionInfoProductVersion=1.1.0
 AppPublisherURL=https://github.com/f-ritz/pfr-reactor-sizer
 AppSupportURL=https://github.com/f-ritz/pfr-reactor-sizer/issues
 DefaultDirName={localappdata}\Programs\PFR Designer

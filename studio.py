@@ -1,0 +1,107 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import numpy as np
+from scipy.integrate import solve_ivp
+from pfrsizer import __version__
+R=8.314
+fields={'Fluid':['Ideal gas','Liquid'],'Mode':['Size','Rate'],'Track':'A','Target fraction':.8,'Length / limit (m)':100,'Diameter (m)':.1,'Feed (K)':300,'Pressure (bar)':1,'Liquid (L/s)':1}
+species='Name   mol/s   Cp (J/mol/K)'
+example='A 1 100\nB 0 100\nC 0 100'
+kinetics='A -> B | 0.5 | 0 | -10000\nB -> C | 0.1 | 0 | 5000'
+
+def check(ok,msg):
+    if not ok: raise ValueError(msg)
+
+def solve(d,feed,rx):
+    rows=[s.split() for s in feed.splitlines() if s.strip()]
+    names=[s[0] for s in rows]
+    check(len(names)==len(set(names)) and d['Track'] in names,'Check species names and tracked species')
+    data=np.array([s[1:] for s in rows],float)
+    f,cp=data[:,:2].T
+    i=names.index(d['Track'])
+    check(np.isfinite(data).all() and min(f)>=0 and f[i]>0 and min(cp)>0,'Check flows and heat capacities')
+    reactions=[]
+    for line in rx.splitlines():
+        if not line.strip(): continue
+        eq,*args=line.split('|')
+        a,e,h=map(float,args)
+        nu=np.zeros(len(f))
+        left,right=eq.split('->')
+        for side,sign in [(left,-1),(right,1)]:
+            for term in side.split('+'):
+                *coef,name=term.split()
+                nu[names.index(name)]+=sign*(float(coef[0]) if coef else 1)
+        check(min(nu)<0<max(nu) and a>0,'Check reaction and rate constant')
+        reactions.append((nu,a,e,h))
+    check(reactions,'Enter a reaction')
+    L,D,T,P,q,x=[float(d[k]) for k in ('Length / limit (m)','Diameter (m)','Feed (K)','Pressure (bar)','Liquid (L/s)','Target fraction')]
+    check(min(L,D,T,P,q)>0 and 0<x<1,'Use positive conditions and a target between zero and one')
+    area=np.pi*D**2/4
+    def ode(z,y):
+        F=np.maximum(y[:len(f)],0)
+        flow=q/1000 if d['Fluid']=='Liquid' else F.sum()*R*T/(P*1e5)
+        C=F/flow
+        df=np.zeros_like(F)
+        heat=0
+        for nu,a,e,h in reactions:
+            rate=a*np.exp(-e/R/T)*np.prod(C**np.maximum(-nu,0))*area
+            df+=nu*rate
+            heat+=rate*(h+nu@cp*(T-298.15))
+        return np.r_[df,heat]
+    def stop(z,y): return y[i]-f[i]*(1-x)
+    stop.terminal=True
+    sizing=d['Mode']=='Size'
+    s=solve_ivp(ode,(0,L),np.r_[f,0.],events=stop if sizing else None,method='BDF',rtol=1e-8,atol=1e-10,dense_output=True,max_step=L/60)
+    check(s.success,s.message)
+    check(not sizing or s.status==1,'Target missed within length limit')
+    z=np.linspace(0,s.t[-1],101)
+    Y=s.sol(z)
+    check(Y[:len(f)].min()>-1e-7,'Negative flow')
+    return dict(zip(['Length m','Volume m3','Conversion','Duty W']+names,[z,z*area,1-Y[i]/f[i],Y[len(f)],*Y[:len(f)]]))
+
+def launch(root):
+    root.title('PFR Designer '+__version__)
+    root.geometry('1040x740')
+    tk.Label(root,text='PFR Designer     /     Tubular reactors',bg='#18384f',fg='white',font=('Segoe UI',17,'bold'),anchor='w',padx=20,pady=14).pack(fill='x')
+    bar=ttk.Frame(root,padding=8);bar.pack(fill='x')
+    tabs=ttk.Notebook(root);tabs.pack(fill='both',expand=True)
+    def page(title):
+        w=ttk.Frame(tabs,padding=14);tabs.add(w,text='  '+title+'  ');return w
+    form=page('Setup')
+    controls={}
+    for j,(k,v) in enumerate(fields.items()):
+        r,c=j%10,j//10*2
+        ttk.Label(form,text=k).grid(row=r,column=c,padx=10,pady=7,sticky='w')
+        var=controls[k]=tk.StringVar(value=v[0] if isinstance(v,list) else v)
+        widget=ttk.Combobox(form,textvariable=var,values=v,state='readonly') if isinstance(v,list) else ttk.Entry(form,textvariable=var)
+        widget.grid(row=r,column=c+1,sticky='ew')
+    def editor(parent,title,value,height):
+        ttk.Label(parent,text=title).pack(anchor='w',pady=6)
+        w=tk.Text(parent,height=height,font=('Consolas',11),undo=True)
+        w.pack(fill='x');w.insert('1.0',value);return w
+    inputs=page('Feed & reactions')
+    feed=editor(inputs,species,example,7)
+    rx=editor(inputs,'Reaction | Arrhenius A (SI) | E (J/mol) | ΔH at 298.15 K (J/mol)    •    Elementary orders, concentrations in mol/m³',kinetics,6)
+    results=page('Results')
+    output=tk.Text(results,wrap='none',font=('Consolas',10))
+    for axis in ['horizontal','vertical']:
+        scroll=ttk.Scrollbar(results,orient=axis,command=output.xview if axis=='horizontal' else output.yview)
+        scroll.pack(side='bottom' if axis=='horizontal' else 'right',fill='x' if axis=='horizontal' else 'y')
+        output.configure(**{axis[0].replace('h','x').replace('v','y')+'scrollcommand':scroll.set})
+    output.pack(fill='both',expand=True)
+    def read():return {k:v.get() for k,v in controls.items()},feed.get('1.0','end'),rx.get('1.0','end')
+    def show(res):
+        output.delete('1.0','end')
+        output.insert('end','Outlet\n'+'   '.join(f'{k} = {v[-1]:.6g}' for k,v in res.items())+'\n\n')
+        output.insert('end',''.join(f'{k:>16}' for k in res)+'\n')
+        for row in zip(*res.values()):output.insert('end',''.join(f'{a:16.7g}' for a in row)+'\n')
+        tabs.select(results)
+    def run():
+        try: show(solve(*read()))
+        except Exception as exc:messagebox.showerror('Check case',str(exc))
+    def classic():
+        from pfrsizer.gui import PFRSizerApp
+        w=tk.Toplevel(root);w.app=PFRSizerApp(w)
+    ttk.Button(bar,text='Solve reactor',command=run).pack(side='right')
+    ttk.Button(bar,text='Classic gas calculator',command=classic).pack(side='left')
+    return run
